@@ -17,6 +17,9 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
+import requests
+import re
+
 
 import math
 import scipy.stats as st
@@ -43,7 +46,9 @@ carree = ccrs.PlateCarree(central_longitude=180.0)
 RT = geopy.distance.EARTH_RADIUS #[km]  earth radius
 proj = ccrs.NearsidePerspective()
 
-def subsolarpoint(datetime):#subsolar point from datetime  object
+def subsolarpoint(datetime):
+    #subsolar point from datetime  object
+
     greenwich = ephem.Observer()
     greenwich.lat = "0"
     greenwich.lon = "0"
@@ -58,7 +63,10 @@ def subsolarpoint(datetime):#subsolar point from datetime  object
     sun_lat = math.degrees(sun.dec)
     return(sun_lon,sun_lat)
 
-def calc_param(flux,time):        #calculate parameters of solar afectation 
+def calc_param(flux,time):        
+    #calculate parameters of solar afectation 
+
+
     freqs = np.arange(5,40)#[5,10,15,25,30,35]    #(AFradius for frequencies and subsolarpoints) 
     lon_sun,lat_sun = subsolarpoint(time)
     fdic = {}
@@ -86,8 +94,9 @@ def calc_param(flux,time):        #calculate parameters of solar afectation
             
     return lon_sun,lat_sun,fdic
 
-def returnpointsAF3(lonlist, latlist, subsolarlon,subsolarlat,RA,dictoAF): #return affected frequencies 
-                                                                           #for points given
+def returnpointsAF3(lonlist, latlist, subsolarlon,subsolarlat,RA,dictoAF): 
+    #return affected frequencies for points given
+
     t = []
     AFlon = []
     AFlat = []
@@ -107,7 +116,9 @@ def returnpointsAF3(lonlist, latlist, subsolarlon,subsolarlat,RA,dictoAF): #retu
                 
     return AFlon,AFlat,t
 
-def Drapmap3(flux,time):#ploting DRAP with NOAA points
+def Drapmap3(flux,time):
+    #ploting DRAP with NOAA points
+
     lons = np.arange(-178,180,2)
     lats = np.arange(-89,91,2)
     
@@ -202,13 +213,88 @@ def subsolarpointdistribution(fluxes,datetimes): #input: a list of xrs fluxes in
     plt.show()
 
 
-#if __name__ == "__main__":
-##### Definición de parámatros de fulguración
+def download_by_year(startyear,endyear):
+    ##This method downloads goes flares events from a NASA link and saves de data to a dat file
+    BASE_URL = "https://umbra.nascom.nasa.gov/goes/eventlists/goes_event_listings/"
+    
+    YEARS = range(startyear, endyear+1)  
+
+    pattern = re.compile(
+        r"^\s*(\d{1,2}-[A-Za-z]{3}-\d{4})\s+"   # fecha tipo 1-Jan-2025
+        r"(\d{2}:\d{2})\s+"                     # inicio
+        r"(\d{2}:\d{2})\s+"                     # peak
+        r"(\d{2}:\d{2})\s+"                     # end
+        r"([A-Z]\d+(?:[.,]\d+)?)\s+"            # clase (C, M, X)
+    )
+
+    records = []
+    all_unmatched_lines = []
+
+    for year in YEARS:
+        url = f"{BASE_URL}goes_xray_event_list_{year}.txt"
+        print(f"📥 Descargando {url} ...")
+        try:
+            response = requests.get(url)
+            response.raise_for_status()
+        except Exception as e:
+            print(f"⚠️ No se pudo descargar {url}: {e}")
+            continue
+
+        total_lines = 0
+        matched_lines = 0
+        unmatched_lines = 0
+
+        for line in response.text.splitlines():
+            if not line.strip():
+                continue
+            total_lines += 1
+            match = pattern.match(line)
+            if match:
+                matched_lines += 1
+                date_str, start, peak, end, flare_class = match.groups()
+
+                flare_class = flare_class.replace(',', '.')  # Convertir coma a punto
+                if '.' not in flare_class:
+                    flare_class += ".0"
+
+                # Parsear fecha a datetime
+                date_dt = datetime.strptime(date_str, "%d-%b-%Y")
+                records.append({
+                    "Date": date_dt,
+                    "Start": start,
+                    "Peak": peak,
+                    "End Time": end,
+                    "Class": flare_class,
+                })
+            else:
+                unmatched_lines += 1
+                all_unmatched_lines.append(line.strip())
+
+        print(f"📊 {year}: total={total_lines}, match={matched_lines}, no_match={unmatched_lines}")
+
+    if all_unmatched_lines:
+        with open(f"unmatched_lines_{startyear}_{endyear}.txt","w") as f:
+            for l in all_unmatched_lines:
+                f.write(l+"\n")
+        print(f"⚠️ {len(all_unmatched_lines)} líneas no coincidieron, guardadas en un txt")
+
+    df = pd.DataFrame(records)
+    
+    filename = f"goes_xray_flares_{startyear}_{endyear}.csv"
+    df.to_csv(filename, index=False)
+    print(f"✅ Archivo guardado como {filename}")
+    print(df.head())
+
+
+
+
+if __name__ == "__main__":
+#### Definición de parámatros de fulguración
 ####como ejemplo se pone el evento X1 del 28 de Octubre
-flux = 1e-4   ##flujo de rayos X [W/m^2 s] ver como referencia la escala de la NOAA de fulguraciones
-time = datetime(2021, 10 , 28, hour=15, minute=35)	## Hora y fecha en tiempo universal del evento en formato YYYY,MM,DD hour=hh, minute=mm
+    flux = 1e-4   ##flujo de rayos X [W/m^2 s] ver como referencia la escala de la NOAA de fulguraciones
+    time = datetime(2021, 10 , 28, hour=15, minute=35)	## Hora y fecha en tiempo universal del evento en formato YYYY,MM,DD hour=hh, minute=mm
 							## no usar cifras con un cero antes, por ejemplo si ocurrió
 							## un evento en la hora "01:08" poner "hour=1, minute=8"
 
-Drapmap3(flux,time)
-
+    Drapmap3(flux,time)
+    download_by_year(2017,2025)
